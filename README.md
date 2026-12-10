@@ -103,3 +103,7 @@ This makes the project a good practice ground for learning how to grow a service
 ## License
 
 No license has been declared for this project yet.
+
+## Progress:
+- 500k benchmark 
+![500k RPS benchmark](image.png)

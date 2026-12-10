@@ -14,7 +14,7 @@
 // --- CONFIGURATION ---
 #define SERVER_PORT 8080
 #define SERVER_IP "127.0.0.1"
-#define NUM_THREADS 10         // Concurrent threads
+#define NUM_THREADS 100         // Concurrent threads
 #define RUN_TIME_SECONDS 10.0   // Benchmark duration
 #define PAYLOAD_SIZE (4 * 1024)
 
@@ -117,8 +117,8 @@ void* thread_worker(void* arg) {
 
     // 4. Keep sending requests until the main thread tells everyone to stop
     while (atomic_load_explicit(&keep_running, memory_order_relaxed)) {
-        if (send_all(sock, request, sizeof(request)) < 0) break;
-        if (recv_all(sock, buffer, sizeof(buffer)) < 0) break;
+        if (send(sock, request, sizeof(request), 0) < 0) break;
+        if (recv(sock, buffer, sizeof(buffer), 0) < 0) break;
         if(memcmp(request, buffer, sizeof(request)) == 0) {
             atomic_fetch_add_explicit(&global_request_count, 1, memory_order_relaxed);
         } else {
