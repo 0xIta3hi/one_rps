@@ -183,7 +183,7 @@ void run_server_loop(int server_fd){
 
             int close_client = 0;
 
-            if (events[i].events & (EPOLLERR | EPOLLHUP)) {
+            if (events[i].events & (EPOLLERR | EPOLLHUP | EPOLLRDHUP)) {
                 close_client = 1;
             } else if (events[i].events & EPOLLOUT) {
                 int status = flush_client_output(client);
