@@ -1,109 +1,95 @@
 # one_rps
 
-A small learning project focused on building a lightweight API/server from the ground up.
+A high-performance Linux TCP echo server project built from scratch to explore systems programming, concurrency models, and kernel I/O bottlenecks on the road to **1,000,000 requests/sec (1M RPS)**.
 
-This repository is in its early stages: it currently contains a C++ practice program and a blank file reserved for a future TCP/API implementation. The long-term direction is to evolve this project into a simple file-backed CRUD service with a minimal networking layer and a clear performance roadmap.
+The current non-blocking, edge-triggered `epoll` implementation reaches **~500k RPS** locally, with both C and C++ implementations included alongside multi-threaded load generators.
 
-## Project status
-
-Right now, the repo is best described as a prototype and learning scaffold rather than a running API service.
-
-### Current state
-
-- `main.cpp` demonstrates:
-  - pass-by-reference behavior
-  - function overloading for `int`, `double`, and `std::string`
-  - basic console output
-- `api.c` is intentionally empty and reserved for future TCP/server work
-- `main` is a compiled binary generated locally from `main.cpp`
-
-## What it is trying to become
-
-The project notes in `main.cpp` outline a progression like this:
-
-1. Build a simple TCP server in C++
-2. Add a temporary file-based database
-3. Implement CRUD operations on top of that data layer
-4. Expose endpoints for API-style operations
-5. Scale toward handling approximately 10,000 requests
-6. Explore the architecture needed for much larger throughput targets, including 1M requests per second
-
-This is a hands-on coding exercise and a roadmap for gradual system design, not a production-ready service yet.
-
-## Quick start
-
-### Requirements
-
-- A C++ compiler supporting C++11 or newer
-- A Unix-like shell environment
-
-### Compile
-
-```bash
-g++ -std=c++11 -Wall -Wextra -pedantic main.cpp -o main
-```
-
-### Run
-
-```bash
-./main
-```
-
-### Expected output
-
-```text
-10 200
-int add called
-double add called
-string add called
-```
-
-The first line confirms the reference behavior: the value passed by value stays unchanged, while the reference parameter updates.
-
-## Repository layout
+## Repository Layout
 
 ```text
 .
-├── api.c       # Future TCP/API server work
-├── main.cpp    # Current C++ learning/demo file
-├── main        # Local compiled executable
-├── README.md   # Project overview and instructions
+├── api.c                         # Non-blocking, edge-triggered epoll TCP echo server (C)
+├── basic_server.c                # Baseline blocking TCP echo server (v0.1)
+├── load_generator.c              # Multi-threaded TCP load generator (C, pthreads + atomics)
+├── pipelined_load_generator.c    # Synchronized load generator with full-message I/O & verification
+├── cpp_version/
+│   ├── api.cpp                   # Direct C++ port of api.c
+│   └── load_generator.cpp        # Direct C++ port of load_generator.c
+├── benchmark.md                  # Benchmark methodology and architectural comparison notes
+├── image.png                     # 500k RPS benchmark screenshot
+├── main.cpp                      # Early C++ practice/roadmap notes
+└── README.md
 ```
 
-## Development notes
+## Architecture Overview
 
-The structure is intentionally simple so each layer can be added incrementally:
+### Server (`api.c` / `cpp_version/api.cpp`)
+- **I/O Multiplexing**: Single-threaded event loop powered by Linux `epoll` (`epoll_create1`, `epoll_wait`) in **edge-triggered (`EPOLLET`)** mode.
+- **Non-blocking Sockets**: Both the listening socket and accepted client sockets are configured with `O_NONBLOCK`; the accept loop drains the backlog until `EAGAIN`/`EWOULDBLOCK`.
+- **Partial Write Handling**: Each client tracks an `output_buffer` (`1024` bytes), `output_length`, and `output_sent`. When a socket write would block, `EPOLLOUT` is armed via `epoll_ctl(EPOLL_CTL_MOD)` and flushed once writable.
+- **Disconnect Detection**: Handles `EPOLLERR | EPOLLHUP | EPOLLRDHUP` and clean EOF (`read == 0`).
 
-- keep networking concerns separate from storage logic
-- keep CRUD behavior isolated and easy to test
-- build in small steps instead of jumping straight to performance tuning
+### Load Generators
+- **`load_generator.c` / `cpp_version/load_generator.cpp`**: Spawns `100` concurrent client threads sending `4 KB` payloads to `127.0.0.1:8080` for `10.0` seconds and reports aggregate RPS.
+- **`pipelined_load_generator.c`**: Synchronizes all worker threads at a mutex/condition-variable gate before starting the timer, loops `send_all`/`recv_all` for complete transfers, and validates echoed bytes.
 
-This makes the project a good practice ground for learning how to grow a service from a minimal starting point.
+## Quick Start
 
-## Roadmap
+### Requirements
+- Linux (uses `sys/epoll.h`)
+- `gcc` and `g++` (C++17 or newer)
 
-### Near-term goals
+### Build & Run (C Version)
 
-- build the TCP server foundation
-- define a minimal request/response format
-- add file-backed persistence for basic record operations
+```bash
+# Compile server and load generator
+gcc -O3 -Wall -Wextra api.c -o tcp_server
+gcc -O3 -Wall -Wextra -pthread load_generator.c -o load_generator
+gcc -O3 -Wall -Wextra -pthread pipelined_load_generator.c -o sync_load_generator
 
-### Mid-term goals
+# Terminal 1: start the server (listens on port 8080)
+./tcp_server
 
-- add CRUD API endpoints
-- support concurrency and basic validation
-- test throughput under moderate request volumes
+# Terminal 2: run the benchmark
+./load_generator
+```
 
-### Long-term goals
+### Build & Run (C++ Version)
 
-- optimize architecture for higher throughput
-- measure bottlenecks and tune design decisions
-- revisit whether a file-based model is adequate or if a database is needed
+```bash
+# Compile C++ server and load generator
+g++ -std=c++17 -O3 -Wall -Wextra cpp_version/api.cpp -o cpp_version/api
+g++ -std=c++17 -O3 -Wall -Wextra -pthread cpp_version/load_generator.cpp -o cpp_version/load_generator
 
-## License
+# Terminal 1: start the C++ server (listens on port 8080)
+./cpp_version/api
 
-No license has been declared for this project yet.
+# Terminal 2: run the C++ benchmark
+./cpp_version/load_generator
+```
 
-## Progress:
-- 500k benchmark 
+### Baseline Blocking Server
+
+```bash
+gcc -O2 -Wall -Wextra basic_server.c -o basic_server
+./basic_server
+```
+
+## Benchmarks & Progress
+
+See [benchmark.md](benchmark.md) for earlier architectural comparisons (blocking vs. CPU-isolated blocking vs. thread-per-connection).
+
+- **Current milestone**: ~500k RPS with the non-blocking edge-triggered `epoll` server
+
+### C++ Version (`cpp_version/api.cpp` + `cpp_version/load_generator.cpp`)
+
+```text
+--- Benchmark Complete ---
+Total Elapsed Time: 10.0000 seconds
+Total Requests Sent: 4903562
+Throughput:         490356.20 requests/sec
+```
+
+### C Version (`api.c` + `load_generator.c`)
+
 ![500k RPS benchmark](image.png)

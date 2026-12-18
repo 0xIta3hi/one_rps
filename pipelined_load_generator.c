@@ -117,8 +117,8 @@ void* thread_worker(void* arg) {
 
     // 4. Keep sending requests until the main thread tells everyone to stop
     while (atomic_load_explicit(&keep_running, memory_order_relaxed)) {
-        if (send(sock, request, sizeof(request), 0) < 0) break;
-        if (recv(sock, buffer, sizeof(buffer), 0) < 0) break;
+        if (send_all(sock, request, sizeof(request)) < 0) break;
+        if (recv_all(sock, buffer, sizeof(buffer)) < 0) break;
         if(memcmp(request, buffer, sizeof(request)) == 0) {
             atomic_fetch_add_explicit(&global_request_count, 1, memory_order_relaxed);
         } else {
